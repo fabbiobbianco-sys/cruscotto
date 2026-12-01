@@ -63,6 +63,8 @@
   .badge.attiva { background: color-mix(in srgb, var(--pronto) 18%, transparent); color: var(--pronto); }
   .riga2 { display: flex; align-items: center; gap: 8px; color: var(--tenue); font-size: 13px; margin-top: 4px; }
   .riga2 .spazio { flex: 1; }
+  .riga3 { color: var(--tenue); font-size: 12px; margin-top: 2px; }
+  .riga3 .avviso, .riga3.avviso, #vivo.avviso { color: var(--rosso); }
   .riga2 .pulsante { min-height: 32px; padding: 4px 10px; font-size: 13px; }
   .filtri { display: flex; gap: 8px; margin-top: 8px; }
   .filtri input, .filtri select {
@@ -169,6 +171,7 @@
     <div class="riga2"><span id="ora"></span><span class="spazio"></span>
       <button class="pulsante" id="aggiorna" type="button">Aggiorna</button>
       <button class="pulsante" id="esci" type="button">Esci</button></div>
+    <div class="riga3"><span id="vivo"></span> <span id="rete" class="avviso"></span></div>
     <div class="filtri">
       <input id="cerca" type="search" placeholder="Cerca sigla o parola" autocomplete="off" enterkeyhint="search">
       <select id="corsia" aria-label="Corsia"><option value="">Tutte le corsie</option></select>
@@ -225,18 +228,32 @@ function el(tag, attr, ...figli) {
   return e;
 }
 
-async function scarica(nome) {
-  const urls = LOCALE ? ['dati/' + nome] : [
-    `https://api.github.com/repos/${REPO}/contents/${nome}?ref=dati&t=${Date.now()}`,
-    `https://raw.githubusercontent.com/${REPO}/dati/${nome}?t=${Date.now()}`,
-  ];
+// Punti e piani si scaricano dallo STESSO commit del ramo dati (review di Codex, giro 12): prima il commit, poi i file
+// a quel commit. L'API anonima di GitHub ha 60 richieste l'ora per indirizzo: se risponde «limite» si usa per 15 minuti
+// solo raw.githubusercontent (che con il commit nell'indirizzo non ha il problema della cache).
+let apiFermaFino = 0;
+async function prendi(url, accetta) {
+  const r = await fetch(url, { cache: 'no-store', headers: accetta ? { Accept: accetta } : {} });
+  if ((r.status === 403 || r.status === 429) && url.includes('api.github.com')) apiFermaFino = Date.now() + 15 * 60000;
+  if (!r.ok) throw new Error(`${r.status} da ${new URL(url).hostname}`);
+  return r;
+}
+async function commitDati() {
+  if (LOCALE) return 'locale';
+  if (Date.now() > apiFermaFino) {
+    try { return (await (await prendi(`https://api.github.com/repos/${REPO}/commits/dati`, 'application/vnd.github.sha')).text()).trim(); }
+    catch (e) { /* si prova senza API */ }
+  }
+  return null;   // commit sconosciuto: si scarica dal ramo (ripiego)
+}
+async function scarica(nome, sha) {
+  if (LOCALE) return (await prendi('dati/' + nome)).json();
+  const urls = [];
+  if (sha && Date.now() > apiFermaFino) urls.push([`https://api.github.com/repos/${REPO}/contents/${nome}?ref=${sha}`, 'application/vnd.github.raw']);
+  urls.push([`https://raw.githubusercontent.com/${REPO}/${sha || 'dati'}/${nome}` + (sha ? '' : `?t=${Date.now()}`), null]);
   let ultimo;
-  for (const u of urls) {
-    try {
-      const r = await fetch(u, { cache: 'no-store', headers: u.includes('api.github.com') ? { Accept: 'application/vnd.github.raw' } : {} });
-      if (r.ok) return await r.json();
-      ultimo = new Error(`${r.status} da ${new URL(u).hostname}`);
-    } catch (e) { ultimo = e; }
+  for (const [u, a] of urls) {
+    try { return await (await prendi(u, a)).json(); } catch (e) { ultimo = e; }
   }
   throw ultimo || new Error('dati non raggiungibili');
 }
@@ -244,7 +261,7 @@ async function scarica(nome) {
 const STATI = { '~': ['lavoro', 'in lavoro'], ' ': ['pronto', 'pronto'], '!': ['bloccato', 'bloccato'], '⏸': ['pausa', 'in pausa'], 'x': ['fatto', 'fatto'] };
 const PRIO = { P0: 'P0 guasti', P1: 'P1 con Fabio', P2: 'P2 cliente', P3: 'P3 titolari', FERMO: 'fermo', '?': 'da classificare', '!': 'da sistemare' };
 const filtro = { testo: '', corsia: '', stati: new Set(), sezione: '' };
-let dati = null, piani = null, password = '', nomiCorsie = {};
+let dati = null, piani = null, password = '', nomiCorsie = {}, shaDati = null, idBusta = null, sessione = 0;
 
 function statoDi(p) { if (p.sistemare || !p.valida) return ['sistemare', 'da sistemare']; return STATI[p.s] || ['fatto', p.s]; }
 function corrisponde(p) {
@@ -256,10 +273,15 @@ function corrisponde(p) {
 }
 
 function apriPiano(nome) {
-  const mostra = (testo) => { $('finestra-titolo').textContent = nome; $('finestra-testo').textContent = testo; $('finestra').showModal(); };
+  const mia = sessione;
+  const mostra = (testo) => {
+    if (mia !== sessione) return;                       // uscito nel frattempo: niente testo riservato
+    $('finestra-titolo').textContent = nome; $('finestra-testo').textContent = testo;
+    if (!$('finestra').open) $('finestra').showModal();
+  };
   if (piani) return mostra(piani[nome] || '(piano non incluso)');
   mostra('Apro il piano…');
-  scarica('piani.enc.json').then((b) => apriBusta(b, password)).then((p) => { piani = p; mostra(piani[nome] || '(piano non incluso)'); })
+  scarica('piani.enc.json', shaDati).then((b) => apriBusta(b, password)).then((p) => { if (mia === sessione) { piani = p; mostra(piani[nome] || '(piano non incluso)'); } })
     .catch((e) => mostra('Non riesco ad aprire i piani: ' + e.message));
 }
 
@@ -336,31 +358,62 @@ function mostra(d) {
   disegna();
 }
 
-async function carica(silenzioso) {
+async function battito() {
   try {
-    const busta = await scarica('dati.enc.json');
-    if (dati && busta.ora && dati.ora === busta.ora) return;
-    mostra(await apriBusta(busta, password));
+    const b = await scarica('battito.json', shaDati);
+    const vivo = new Date(b.vivo), ore = (Date.now() - vivo) / 3600000;
+    const testo = 'pubblicatore vivo alle ' + vivo.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) +
+      ' del ' + vivo.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+    $('vivo').textContent = ore > (b.ogni_ore || 3) * 1.5 ? '⚠ ' + testo + ': più vecchio del previsto, il pubblicatore su IT15 potrebbe essere fermo' : testo;
+    $('vivo').className = ore > (b.ogni_ore || 3) * 1.5 ? 'avviso' : '';
+  } catch (e) { $('vivo').textContent = ''; }
+}
+
+async function carica(silenzioso) {
+  const mia = sessione;
+  try {
+    const sha = await commitDati();
+    if (mia !== sessione) return;
+    if (sha && sha === shaDati && dati) { $('rete').textContent = ''; return; }   // stessa fotografia
+    const busta = await scarica('dati.enc.json', sha);
+    if (mia !== sessione) return;
+    if (!sha && dati && busta.iv === idBusta) { $('rete').textContent = ''; return; }
+    const d = await apriBusta(busta, password);
+    if (mia !== sessione) return;
+    shaDati = sha; idBusta = busta.iv; mostra(d); battito();
+    $('rete').textContent = '';
   } catch (e) {
-    if (e && e.name === 'OperationError') { esci('Password sbagliata.'); return; }
-    if (!silenzioso) $('ora').textContent = 'Non riesco a caricare i dati: ' + (e && e.message || e);
+    if (mia !== sessione) return;
+    if (e && e.name === 'OperationError') { esci('Password cambiata o sbagliata.'); return; }
+    $('rete').textContent = '⚠ ultimo aggiornamento non riuscito: ' + (e && e.message || e);
+    if (!silenzioso && !dati) $('ora').textContent = 'Non riesco a caricare i dati.';
   }
 }
 
 function esci(msg) {
-  localStorage.removeItem(CHIAVE_PW); password = ''; dati = null; piani = null; _chiavi.clear();
+  sessione++;                                            // le risposte che arrivano dopo si buttano
+  localStorage.removeItem(CHIAVE_PW); password = ''; dati = null; piani = null; shaDati = null; idBusta = null; _chiavi.clear();
+  $('password').value = '';
+  if ($('finestra').open) $('finestra').close();
+  $('finestra-testo').textContent = ''; $('lista').replaceChildren(); $('corsie').replaceChildren(); $('piede').textContent = '';
   $('app').hidden = true; $('accesso').hidden = false; $('errore').textContent = msg || '';
 }
 
 async function entra(pw, ricorda) {
+  const mia = ++sessione;
   password = pw;
   try {
-    const busta = await scarica('dati.enc.json');
+    const sha = await commitDati();
+    const busta = await scarica('dati.enc.json', sha);
     const d = await apriBusta(busta, pw);
+    if (mia !== sessione) return;
     if (ricorda) localStorage.setItem(CHIAVE_PW, pw);
+    $('password').value = '';
+    shaDati = sha; idBusta = busta.iv;
     $('accesso').hidden = true; $('app').hidden = false; $('errore').textContent = '';
-    mostra(d);
+    mostra(d); battito();
   } catch (e) {
+    if (mia !== sessione) return;
     password = '';
     $('accesso').hidden = false; $('app').hidden = true;
     $('errore').textContent = e && e.name === 'OperationError' ? 'Password sbagliata.' : 'Non riesco a caricare i dati: ' + (e && e.message || e);
