@@ -106,6 +106,12 @@
   .titolo { min-width: 0; overflow-wrap: anywhere; }
   .titolo b { font-weight: 650; }
   .titolo .resto { color: var(--testo); }
+  /* sintesi «in breve» (Fabio 01/12): la cosa da leggere per prima, sotto il titolo tecnico */
+  .breve { grid-column: 2 / 4; font-size: 14px; line-height: 1.45; color: var(--testo); overflow-wrap: anywhere; text-wrap: pretty; }
+  .breve.manca { color: var(--tenue); font-style: italic; font-size: 13px; }
+  details.tecnico { margin: 10px 0 0; }
+  details.tecnico > summary { cursor: pointer; color: var(--tenue); font-size: 13px; min-height: 36px; display: flex; align-items: center; }
+  details.tecnico > .testo-punto { margin-top: 2px; }
   .meta { grid-column: 2 / 4; color: var(--tenue); font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px 10px; }
   .meta .stato { font-weight: 600; }
   .s-lavoro .meta .stato { color: var(--lavoro); } .s-pronto .meta .stato { color: var(--pronto); }
@@ -266,7 +272,7 @@ let dati = null, piani = null, password = '', nomiCorsie = {}, corsieFerme = new
 function statoDi(p) { if (p.sistemare || !p.valida) return ['sistemare', 'da sistemare']; return STATI[p.s] || ['fatto', p.s]; }
 function corrisponde(p) {
   const t = filtro.testo;
-  const okTesto = !t || (p.sigla + ' ' + p.titolo + ' ' + p.testo + ' ' + p.sviluppa).toLowerCase().includes(t);
+  const okTesto = !t || (p.sigla + ' ' + p.titolo + ' ' + (p.breve || '') + ' ' + p.testo + ' ' + p.sviluppa).toLowerCase().includes(t);
   const okCorsia = !filtro.corsia || p.corsia === filtro.corsia;
   const okStato = !filtro.stati.size || filtro.stati.has(statoDi(p)[0]);
   return (okTesto && okCorsia && okStato) || p.figli.some(corrisponde);
@@ -313,13 +319,15 @@ function punto(p) {
   if (p.it15.length) campo('Serve IT15', p.it15.map((r) => `rimando riga ${r.riga} (${(STATI[r.s] || ['', r.s])[1]})`).join(', '));
   campo('Dove', `${p.corsia}/CODA.md riga ${p.riga}`);
   const corpo = el('div', { class: 'corpo' }, campi);
-  if (p.testo) corpo.append(el('div', { class: 'testo-punto' }, p.testo));
+  if (p.testo) corpo.append(el('details', { class: 'tecnico' }, el('summary', {}, 'Testo completo della riga nella coda'),
+    el('div', { class: 'testo-punto' }, p.testo)));
   const figli = p.figli.filter(corrisponde);
   if (figli.length) corpo.append(el('div', { class: 'sotto' }, el('div', { class: 'etichetta' }, 'Sottopunti'), figli.map(punto)));
   return el('details', { class: 'punto s-' + cls },
     el('summary', {}, el('span', { class: 'pallino', 'aria-hidden': 'true' }),
       el('span', { class: 'titolo' }, el('b', {}, p.sigla), p.titolo ? ' ' : '', el('span', { class: 'resto' }, p.titolo)),
       el('span', { class: 'freccia', 'aria-hidden': 'true' }, '›'),
+      p.breve ? el('span', { class: 'breve' }, p.breve) : el('span', { class: 'breve manca' }, 'sintesi da scrivere'),
       el('span', { class: 'meta' }, meta)),
     corpo);
 }
