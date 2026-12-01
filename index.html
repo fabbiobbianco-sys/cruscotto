@@ -273,7 +273,7 @@ function corrisponde(p) {
 }
 
 function apriPiano(nome) {
-  const mia = sessione, miaFoto = fotoId;
+  const mia = sessione, miaFoto = fotoId, mioSha = shaDati;   // commit fissato all'apertura (giro 15)
   const mostra = (testo) => {
     if (mia !== sessione || miaFoto !== fotoId) return;  // uscito o fotografia cambiata nel frattempo (giro 13)
     $('finestra-titolo').textContent = nome; $('finestra-testo').textContent = testo;
@@ -281,10 +281,10 @@ function apriPiano(nome) {
   };
   if (piani) return mostra(piani[nome] || '(piano non incluso)');
   mostra('Apro il piano…');
-  scarica('piani.enc.json', shaDati).then(async (b) => {
+  scarica('piani.enc.json', mioSha).then(async (b) => {
     // i piani devono essere della stessa fotografia dei punti: identificativo comune nelle due buste
     // buste di prima del 01/12 10:08, senza «foto»: valgono solo se scaricate dallo stesso commit fisso dei punti (giro 14)
-    const stessa = b.foto ? b.foto === miaFoto : (miaFoto || '').startsWith('iv:') && !!shaDati;
+    const stessa = b.foto ? b.foto === miaFoto : (miaFoto || '').startsWith('iv:') && !!mioSha;
     if (!stessa) throw new Error('i piani sono già di una fotografia più nuova: premi Aggiorna');
     return apriBusta(b, password);
   }).then((p) => { if (mia === sessione && miaFoto === fotoId) { piani = p; mostra(piani[nome] || '(piano non incluso)'); } })
