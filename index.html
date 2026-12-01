@@ -142,6 +142,26 @@
   .sotto { margin-top: 10px; }
   .sotto > .etichetta { font-size: 13px; color: var(--tenue); font-weight: 600; }
 
+  /* vista per tema (Fabio 01/12: «io le priorità le do per tema»): una scheda per funzione, dentro i punti */
+  .viste { display: flex; gap: 6px; margin-top: 8px; }
+  .viste .gettone { flex: 1; justify-content: center; font-weight: 600; }
+  .guida { color: var(--tenue); font-size: 13px; margin: 12px 2px 4px; text-wrap: pretty; }
+  details.tema { background: var(--carta); border: 1px solid var(--linea); border-radius: 14px; margin: 10px 0; box-shadow: var(--ombra); }
+  details.tema > summary {
+    list-style: none; cursor: pointer; padding: 12px 14px; display: grid; grid-template-columns: 1fr auto auto; gap: 4px 10px;
+    align-items: center; border-radius: 14px; transition: transform 140ms var(--ease);
+  }
+  details.tema > summary:active { transform: scale(0.99); }
+  details.tema > summary::-webkit-details-marker { display: none; }
+  .tema-nome { font-weight: 650; font-size: 16px; letter-spacing: -0.01em; min-width: 0; overflow-wrap: anywhere; }
+  .tema-conti { grid-column: 1 / 4; color: var(--tenue); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tema-spiega { grid-column: 1 / 4; color: var(--testo); font-size: 14px; text-wrap: pretty; }
+  .badge.via { background: color-mix(in srgb, var(--pronto) 18%, transparent); color: var(--pronto); }
+  .badge.aspetta { background: color-mix(in srgb, var(--pausa) 18%, transparent); color: var(--pausa); }
+  .tema-corpo { padding: 0 10px 10px; }
+  .tema-corpo .via-da { color: var(--tenue); font-size: 13px; margin: 0 4px 6px; }
+  .guasto { color: var(--rosso); font-weight: 600; }
+
   /* corsie */
   .tabella { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--carta); border-radius: 12px; overflow: hidden; border: 1px solid var(--linea); }
   .tabella th, .tabella td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--linea); }
@@ -184,6 +204,10 @@
     <div class="filtri">
       <input id="cerca" type="search" placeholder="Cerca sigla o parola" autocomplete="off" enterkeyhint="search">
       <select id="corsia" aria-label="Corsia"><option value="">Tutte le corsie</option></select>
+    </div>
+    <div class="viste" role="group" aria-label="Come ordinare i punti">
+      <button class="gettone" id="vista-tema" type="button" aria-pressed="true">Per tema</button>
+      <button class="gettone" id="vista-prio" type="button" aria-pressed="false">Per priorità</button>
     </div>
     <div class="gettoni" id="gettoni-stato"></div>
     <div class="gettoni" id="gettoni-sezione"></div>
@@ -269,7 +293,9 @@ async function scarica(nome, sha) {
 
 const STATI = { '~': ['lavoro', 'iniziato'], ' ': ['pronto', 'da fare'], '!': ['bloccato', 'bloccato'], '⏸': ['pausa', 'in pausa'], 'x': ['fatto', 'fatto'] };
 const PRIO = { P0: 'P0 guasti', P1: 'P1 con Fabio', P2: 'P2 cliente', P3: 'P3 titolari', FERMO: 'fermo', '?': 'da classificare', '!': 'da sistemare' };
-const filtro = { testo: '', corsia: '', stati: new Set(), sezione: '' };
+const CHIAVE_VISTA = 'cruscotto-vista';
+const filtro = { testo: '', corsia: '', stati: new Set(), sezione: '', tema: '', vista: (() => { try { return localStorage.getItem(CHIAVE_VISTA) || 'tema'; } catch (e) { return 'tema'; } })() };
+const aperti = new Set();   // temi aperti a mano: restano aperti quando la pagina si ridisegna
 let dati = null, piani = null, password = '', nomiCorsie = {}, corsieFerme = new Set(), shaDati = null, idBusta = null, fotoId = null, sessione = 0, ultimoBattito = null;
 
 function statoDi(p) { if (p.sistemare || !p.valida) return ['sistemare', 'da sistemare']; return STATI[p.s] || ['fatto', p.s]; }
@@ -308,6 +334,7 @@ function punto(p) {
   if (p.aperti_sotto) meta.push(el('span', {}, `${p.aperti_sotto} sottopunti aperti`));
   if (p.it15.length) meta.push(el('span', {}, 'serve IT15'));
   if (p.prio_da === 'proposta') meta.push(el('span', {}, 'priorità proposta'));
+  if (filtro.vista === 'tema' && p.prio === 'P0') meta.push(el('span', { class: 'guasto' }, 'guasto sul vero'));
   const campi = el('dl', { class: 'campi' });
   const campo = (k, ...v) => { campi.append(el('dt', {}, k), el('dd', {}, ...v)); };
   if (p.sistemare) campo('Da sistemare', el('span', { class: 'avviso' }, p.sistemare));
@@ -339,9 +366,54 @@ function gettone(testo, n, attivo, al_tocco) {
   return el('button', { class: 'gettone', type: 'button', 'aria-pressed': attivo ? 'true' : 'false', onclick: al_tocco }, testo, n === null ? '' : el('span', { class: 'n' }, String(n)));
 }
 
-function disegna() {
+function contiDi(punti) {
+  const n = { lavoro: 0, pronto: 0, pausa: 0, bloccato: 0, sistemare: 0, fatto: 0 };
+  for (const p of punti) n[statoDi(p)[0]] = (n[statoDi(p)[0]] || 0) + 1;
+  const parti = [`${punti.length} ${punti.length === 1 ? 'punto' : 'punti'}`];
+  if (n.lavoro) parti.push(`${n.lavoro} ${n.lavoro === 1 ? 'iniziato' : 'iniziati'}`);
+  if (n.pronto) parti.push(`${n.pronto} da fare`);
+  if (n.pausa) parti.push(`${n.pausa} in pausa`);
+  if (n.bloccato) parti.push(`${n.bloccato} ${n.bloccato === 1 ? 'bloccato' : 'bloccati'}`);
+  if (n.sistemare) parti.push(`${n.sistemare} da sistemare`);
+  return parti.join(' · ');
+}
+
+function disegnaTemi() {
   const lista = $('lista'); lista.replaceChildren();
-  const visibili = dati.sezioni.map((s) => ({ ...s, vis: s.punti.filter(corrisponde) }));
+  const filtrato = !!(filtro.testo || filtro.corsia || filtro.stati.size);
+  const temi = dati.temi.map((x) => ({ ...x, vis: x.punti.filter(corrisponde) }));
+  const gz = $('gettoni-sezione'); gz.replaceChildren(gettone('Tutti', null, !filtro.tema, () => { filtro.tema = ''; disegna(); }));
+  for (const x of temi) if (x.punti.length) gz.append(gettone(x.nome, x.vis.length, filtro.tema === x.id, () => { filtro.tema = filtro.tema === x.id ? '' : x.id; if (filtro.tema) aperti.add(x.id); disegna(); }));
+  lista.append(el('p', { class: 'guida' }, 'Ogni tema è una funzione intera. Un tema parte solo col tuo via: scrivi a Claude «via <tema>» e i suoi punti vanno in coda tutti insieme. L\'ordine dei temi lo decidi tu.'));
+  let mostrati = 0;
+  for (const x of temi) {
+    if (filtro.tema && x.id !== filtro.tema) continue;
+    if (!x.vis.length) continue;
+    mostrati += x.vis.length;
+    const speciale = x.id === '?' || x.id === '!';
+    const stato = speciale ? null : x.via ? el('span', { class: 'badge via' }, 'via dato') : el('span', { class: 'badge aspetta' }, 'aspetta il tuo via');
+    const scheda = el('details', { class: 'tema', open: (aperti.has(x.id) || filtrato || filtro.tema === x.id) ? '' : null,
+        ontoggle: (ev) => { if (filtrato || filtro.tema) return; ev.currentTarget.open ? aperti.add(x.id) : aperti.delete(x.id); } },
+      el('summary', {}, el('span', { class: 'tema-nome' }, x.nome), stato, el('span', { class: 'freccia', 'aria-hidden': 'true' }, '›'),
+        x.spiega ? el('span', { class: 'tema-spiega' }, x.spiega) : null,
+        el('span', { class: 'tema-conti' }, contiDi(x.vis) + (x.vis.length < x.punti.length ? ` (su ${x.punti.length})` : ''))),
+      el('div', { class: 'tema-corpo' }, x.via && x.via_da ? el('div', { class: 'via-da' }, 'Via: ' + x.via_da) : null, x.vis.map(punto)));
+    lista.append(scheda);
+  }
+  if (!mostrati) lista.append(el('div', { class: 'vuoto' }, 'Nessun punto con questi filtri.'));
+}
+
+function disegna() {
+  const conTemi = Array.isArray(dati.temi) && dati.temi.length > 0;
+  $('vista-tema').hidden = $('vista-prio').hidden = !conTemi;
+  $('vista-tema').setAttribute('aria-pressed', String(filtro.vista === 'tema'));
+  $('vista-prio').setAttribute('aria-pressed', String(filtro.vista !== 'tema'));
+  disegnaStati();
+  if (conTemi && filtro.vista === 'tema') return disegnaTemi();
+  disegnaPriorita();
+}
+
+function disegnaStati() {
   // gettoni degli stati (contano i punti di primo livello visibili con gli altri filtri)
   const gs = $('gettoni-stato'); gs.replaceChildren();
   for (const [k, nome] of [['lavoro', 'Iniziati'], ['pronto', 'Da fare'], ['pausa', 'In pausa'], ['sistemare', 'Da sistemare']]) {
@@ -349,6 +421,11 @@ function disegna() {
     if (!n && k === 'sistemare') continue;
     gs.append(gettone(nome, n, filtro.stati.has(k), () => { filtro.stati.has(k) ? filtro.stati.delete(k) : filtro.stati.add(k); disegna(); }));
   }
+}
+
+function disegnaPriorita() {
+  const lista = $('lista'); lista.replaceChildren();
+  const visibili = dati.sezioni.map((s) => ({ ...s, vis: s.punti.filter(corrisponde) }));
   const gz = $('gettoni-sezione'); gz.replaceChildren(gettone('Tutte', null, !filtro.sezione, () => { filtro.sezione = ''; disegna(); }));
   for (const s of visibili) if (s.punti.length) gz.append(gettone(s.titolo.replace(/^\d · /, ''), s.vis.length, filtro.sezione === s.k, () => { filtro.sezione = filtro.sezione === s.k ? '' : s.k; disegna(); }));
   let mostrati = 0;
@@ -453,6 +530,9 @@ $('esci').addEventListener('click', () => esci(''));
 $('aggiorna').addEventListener('click', () => carica(false));
 $('cerca').addEventListener('input', (ev) => { filtro.testo = ev.target.value.trim().toLowerCase(); disegna(); });
 $('corsia').addEventListener('change', (ev) => { filtro.corsia = ev.target.value; disegna(); });
+function scegliVista(v) { filtro.vista = v; try { localStorage.setItem(CHIAVE_VISTA, v); } catch (e) { /* niente memoria: pazienza */ } disegna(); }
+$('vista-tema').addEventListener('click', () => scegliVista('tema'));
+$('vista-prio').addEventListener('click', () => scegliVista('priorita'));
 $('finestra-chiudi').addEventListener('click', () => $('finestra').close());
 $('finestra').addEventListener('click', (ev) => { if (ev.target === $('finestra')) $('finestra').close(); });
 setInterval(() => { if (password && document.visibilityState === 'visible') carica(true); }, OGNI_MS);
