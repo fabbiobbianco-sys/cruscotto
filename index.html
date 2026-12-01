@@ -156,7 +156,7 @@
 
 <div id="accesso" hidden>
   <h1>Cruscotto</h1>
-  <p>I punti in lavoro e in programma. Serve la password.</p>
+  <p>I punti iniziati e da fare. Serve la password.</p>
   <form id="modulo">
     <input id="password" type="password" autocomplete="current-password" placeholder="Password" required>
     <label><input id="ricorda" type="checkbox" checked> Ricorda su questo dispositivo</label>
@@ -258,10 +258,10 @@ async function scarica(nome, sha) {
   throw ultimo || new Error('dati non raggiungibili');
 }
 
-const STATI = { '~': ['lavoro', 'in lavoro'], ' ': ['pronto', 'pronto'], '!': ['bloccato', 'bloccato'], '⏸': ['pausa', 'in pausa'], 'x': ['fatto', 'fatto'] };
+const STATI = { '~': ['lavoro', 'iniziato'], ' ': ['pronto', 'da fare'], '!': ['bloccato', 'bloccato'], '⏸': ['pausa', 'in pausa'], 'x': ['fatto', 'fatto'] };
 const PRIO = { P0: 'P0 guasti', P1: 'P1 con Fabio', P2: 'P2 cliente', P3: 'P3 titolari', FERMO: 'fermo', '?': 'da classificare', '!': 'da sistemare' };
 const filtro = { testo: '', corsia: '', stati: new Set(), sezione: '' };
-let dati = null, piani = null, password = '', nomiCorsie = {}, shaDati = null, idBusta = null, fotoId = null, sessione = 0, ultimoBattito = null;
+let dati = null, piani = null, password = '', nomiCorsie = {}, corsieFerme = new Set(), shaDati = null, idBusta = null, fotoId = null, sessione = 0, ultimoBattito = null;
 
 function statoDi(p) { if (p.sistemare || !p.valida) return ['sistemare', 'da sistemare']; return STATI[p.s] || ['fatto', p.s]; }
 function corrisponde(p) {
@@ -293,7 +293,7 @@ function apriPiano(nome) {
 
 function punto(p) {
   const [cls, stato] = statoDi(p);
-  let statoTxt = stato + (p.s === ' ' && p.dopo_lotto ? ', dopo la fine del lotto' : '');
+  let statoTxt = stato + (p.s === ' ' && p.dopo_lotto ? ', più avanti' : '') + (p.s === '~' && corsieFerme.has(p.corsia) ? ', fermo' : '');
   const meta = [el('span', { class: 'stato' }, statoTxt), el('span', {}, nomiCorsie[p.corsia] || p.corsia), el('span', {}, p.sviluppa)];
   if (p.foglie) meta.push(el('span', { class: 'avanzamento' }, el('span', { class: 'barra' }, el('i', { style: `width:${Math.round(100 * p.fatti / p.foglie)}%` })), `${p.fatti} di ${p.foglie} fatti`));
   if (p.aperti_sotto) meta.push(el('span', {}, `${p.aperti_sotto} sottopunti aperti`));
@@ -333,7 +333,7 @@ function disegna() {
   const visibili = dati.sezioni.map((s) => ({ ...s, vis: s.punti.filter(corrisponde) }));
   // gettoni degli stati (contano i punti di primo livello visibili con gli altri filtri)
   const gs = $('gettoni-stato'); gs.replaceChildren();
-  for (const [k, nome] of [['lavoro', 'In lavoro'], ['pronto', 'Pronti'], ['pausa', 'In pausa'], ['sistemare', 'Da sistemare']]) {
+  for (const [k, nome] of [['lavoro', 'Iniziati'], ['pronto', 'Da fare'], ['pausa', 'In pausa'], ['sistemare', 'Da sistemare']]) {
     const n = dati.sezioni.reduce((a, s) => a + s.punti.filter((p) => statoDi(p)[0] === k).length, 0);
     if (!n && k === 'sistemare') continue;
     gs.append(gettone(nome, n, filtro.stati.has(k), () => { filtro.stati.has(k) ? filtro.stati.delete(k) : filtro.stati.add(k); disegna(); }));
@@ -354,6 +354,7 @@ function disegna() {
 function mostra(d) {
   dati = d; piani = null;
   nomiCorsie = Object.fromEntries(d.corsie.map((c) => [c.id, c.nome]));
+  corsieFerme = new Set(d.corsie.filter((c) => c.ferma).map((c) => c.id));
   const ora = new Date(d.ora);
   $('ora').textContent = 'Fotografia delle ' + ora.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) + ' del ' + ora.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
   const prod = $('produzione'); prod.textContent = d.produzione_ferma ? 'Produzione ferma' : 'Produzione attiva'; prod.className = 'badge ' + (d.produzione_ferma ? 'ferma' : 'attiva');
