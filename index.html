@@ -9,6 +9,7 @@
 <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
 <title>Cruscotto</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%232563eb'/%3E%3C/svg%3E">
 <style>
   :root {
     --sfondo: #f6f7f9; --carta: #ffffff; --testo: #15171c; --tenue: #5d6573; --linea: #e3e6eb; --scuro: #eceff3;
@@ -53,11 +54,8 @@
   #errore { color: var(--rosso); min-height: 1.4em; margin-top: 10px; }
 
   /* testa */
-  .testa {
-    position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--sfondo) 92%, transparent);
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-bottom: 1px solid var(--linea);
-    padding: 10px 14px 8px;
-  }
+  /* la testata scorre via con la pagina: sul telefono una testata fissa coi filtri occupava un quarto dello schermo */
+  .testa { border-bottom: 1px solid var(--linea); padding: 10px 14px 8px; }
   .riga1 { display: flex; align-items: center; gap: 10px; }
   .riga1 h1 { font-size: 18px; margin: 0; flex: 1; letter-spacing: -0.01em; }
   .badge { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--scuro); color: var(--tenue); white-space: nowrap; }
@@ -120,6 +118,11 @@
   .campi dt { color: var(--tenue); }
   .campi dd { margin: 0; overflow-wrap: anywhere; }
   .campi .avviso { color: var(--rosso); font-weight: 600; }
+  @media (max-width: 520px) {
+    .corpo { padding: 0 12px 12px 14px; }
+    .campi { grid-template-columns: 1fr; gap: 0; }
+    .campi dt { font-size: 12px; margin-top: 8px; }
+  }
   .piano { border: 1px solid var(--linea); background: var(--scuro); border-radius: 8px; padding: 2px 8px; font-size: 13px; margin: 0 4px 4px 0; min-height: 30px; }
   .testo-punto {
     white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; color: var(--tenue);
