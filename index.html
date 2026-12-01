@@ -261,7 +261,7 @@ async function scarica(nome, sha) {
 const STATI = { '~': ['lavoro', 'in lavoro'], ' ': ['pronto', 'pronto'], '!': ['bloccato', 'bloccato'], '⏸': ['pausa', 'in pausa'], 'x': ['fatto', 'fatto'] };
 const PRIO = { P0: 'P0 guasti', P1: 'P1 con Fabio', P2: 'P2 cliente', P3: 'P3 titolari', FERMO: 'fermo', '?': 'da classificare', '!': 'da sistemare' };
 const filtro = { testo: '', corsia: '', stati: new Set(), sezione: '' };
-let dati = null, piani = null, password = '', nomiCorsie = {}, shaDati = null, idBusta = null, sessione = 0;
+let dati = null, piani = null, password = '', nomiCorsie = {}, shaDati = null, idBusta = null, fotoId = null, sessione = 0, ultimoBattito = null;
 
 function statoDi(p) { if (p.sistemare || !p.valida) return ['sistemare', 'da sistemare']; return STATI[p.s] || ['fatto', p.s]; }
 function corrisponde(p) {
@@ -273,16 +273,20 @@ function corrisponde(p) {
 }
 
 function apriPiano(nome) {
-  const mia = sessione;
+  const mia = sessione, miaFoto = fotoId;
   const mostra = (testo) => {
-    if (mia !== sessione) return;                       // uscito nel frattempo: niente testo riservato
+    if (mia !== sessione || miaFoto !== fotoId) return;  // uscito o fotografia cambiata nel frattempo (giro 13)
     $('finestra-titolo').textContent = nome; $('finestra-testo').textContent = testo;
     if (!$('finestra').open) $('finestra').showModal();
   };
   if (piani) return mostra(piani[nome] || '(piano non incluso)');
   mostra('Apro il piano…');
-  scarica('piani.enc.json', shaDati).then((b) => apriBusta(b, password)).then((p) => { if (mia === sessione) { piani = p; mostra(piani[nome] || '(piano non incluso)'); } })
-    .catch((e) => mostra('Non riesco ad aprire i piani: ' + e.message));
+  scarica('piani.enc.json', shaDati).then(async (b) => {
+    // i piani devono essere della stessa fotografia dei punti: identificativo comune nelle due buste
+    if (b.foto !== miaFoto) throw new Error('i piani sono già di una fotografia più nuova: premi Aggiorna');
+    return apriBusta(b, password);
+  }).then((p) => { if (mia === sessione && miaFoto === fotoId) { piani = p; mostra(piani[nome] || '(piano non incluso)'); } })
+    .catch((e) => mostra('Non riesco ad aprire il piano: ' + e.message));
 }
 
 function punto(p) {
@@ -358,29 +362,36 @@ function mostra(d) {
   disegna();
 }
 
+function mostraBattito() {
+  // l'età del battito si rivaluta a ogni controllo, anche quando la fotografia non cambia (giro 13)
+  const b = ultimoBattito;
+  if (!b) { $('vivo').textContent = ''; return; }
+  const vivo = new Date(b.vivo), ore = (Date.now() - vivo) / 3600000, vecchio = ore > (b.ogni_ore || 3) * 1.5;
+  const testo = 'pubblicatore vivo alle ' + vivo.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) +
+    ' del ' + vivo.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+  $('vivo').textContent = vecchio ? '⚠ ' + testo + ': più vecchio del previsto, il pubblicatore su IT15 potrebbe essere fermo' : testo;
+  $('vivo').className = vecchio ? 'avviso' : '';
+}
 async function battito() {
-  try {
-    const b = await scarica('battito.json', shaDati);
-    const vivo = new Date(b.vivo), ore = (Date.now() - vivo) / 3600000;
-    const testo = 'pubblicatore vivo alle ' + vivo.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) +
-      ' del ' + vivo.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
-    $('vivo').textContent = ore > (b.ogni_ore || 3) * 1.5 ? '⚠ ' + testo + ': più vecchio del previsto, il pubblicatore su IT15 potrebbe essere fermo' : testo;
-    $('vivo').className = ore > (b.ogni_ore || 3) * 1.5 ? 'avviso' : '';
-  } catch (e) { $('vivo').textContent = ''; }
+  try { ultimoBattito = await scarica('battito.json', shaDati); } catch (e) { /* resta l'ultimo noto */ }
+  mostraBattito();
 }
 
 async function carica(silenzioso) {
   const mia = sessione;
   try {
+    mostraBattito();
     const sha = await commitDati();
     if (mia !== sessione) return;
-    if (sha && sha === shaDati && dati) { $('rete').textContent = ''; return; }   // stessa fotografia
-    const busta = await scarica('dati.enc.json', sha);
+    if (sha && sha !== 'locale' && sha === shaDati && dati) { $('rete').textContent = ''; return; }   // stessa fotografia
+    // senza commit (API al limite) si tiene la fotografia attuale: punti e piani restano della stessa (giro 13)
+    if (!sha && dati) { $('rete').textContent = 'API di GitHub al limite: tengo la fotografia attuale'; return; }
+    const busta = await scarica('dati.enc.json', sha === 'locale' ? null : sha);
     if (mia !== sessione) return;
-    if (!sha && dati && busta.iv === idBusta) { $('rete').textContent = ''; return; }
+    if (dati && busta.iv === idBusta) { $('rete').textContent = ''; return; }
     const d = await apriBusta(busta, password);
     if (mia !== sessione) return;
-    shaDati = sha; idBusta = busta.iv; mostra(d); battito();
+    shaDati = sha === 'locale' ? null : sha; idBusta = busta.iv; fotoId = busta.foto || busta.iv; mostra(d); battito();
     $('rete').textContent = '';
   } catch (e) {
     if (mia !== sessione) return;
@@ -392,7 +403,7 @@ async function carica(silenzioso) {
 
 function esci(msg) {
   sessione++;                                            // le risposte che arrivano dopo si buttano
-  localStorage.removeItem(CHIAVE_PW); password = ''; dati = null; piani = null; shaDati = null; idBusta = null; _chiavi.clear();
+  localStorage.removeItem(CHIAVE_PW); password = ''; dati = null; piani = null; shaDati = null; idBusta = null; fotoId = null; ultimoBattito = null; _chiavi.clear();
   $('password').value = '';
   if ($('finestra').open) $('finestra').close();
   $('finestra-testo').textContent = ''; $('lista').replaceChildren(); $('corsie').replaceChildren(); $('piede').textContent = '';
@@ -404,12 +415,12 @@ async function entra(pw, ricorda) {
   password = pw;
   try {
     const sha = await commitDati();
-    const busta = await scarica('dati.enc.json', sha);
+    const busta = await scarica('dati.enc.json', sha === 'locale' ? null : sha);
     const d = await apriBusta(busta, pw);
     if (mia !== sessione) return;
     if (ricorda) localStorage.setItem(CHIAVE_PW, pw);
     $('password').value = '';
-    shaDati = sha; idBusta = busta.iv;
+    shaDati = sha === 'locale' ? null : sha; idBusta = busta.iv; fotoId = busta.foto || busta.iv;
     $('accesso').hidden = true; $('app').hidden = false; $('errore').textContent = '';
     mostra(d); battito();
   } catch (e) {
