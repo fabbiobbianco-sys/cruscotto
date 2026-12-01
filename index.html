@@ -110,7 +110,10 @@
   .breve { grid-column: 2 / 4; font-size: 14px; line-height: 1.45; color: var(--testo); overflow-wrap: anywhere; text-wrap: pretty; }
   .breve.manca { color: var(--tenue); font-style: italic; font-size: 13px; }
   details.tecnico { margin: 10px 0 0; }
-  details.tecnico > summary { cursor: pointer; color: var(--tenue); font-size: 13px; min-height: 36px; display: flex; align-items: center; }
+  details.tecnico > summary { cursor: pointer; color: var(--tenue); font-size: 13px; min-height: 36px; display: flex; align-items: center; gap: 8px; list-style: none; }
+  details.tecnico > summary::-webkit-details-marker { display: none; }
+  details.tecnico > summary::before { content: '›'; display: inline-block; transition: transform 160ms var(--ease); }
+  details.tecnico[open] > summary::before { transform: rotate(90deg); }
   details.tecnico > .testo-punto { margin-top: 2px; }
   .meta { grid-column: 2 / 4; color: var(--tenue); font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px 10px; }
   .meta .stato { font-weight: 600; }
